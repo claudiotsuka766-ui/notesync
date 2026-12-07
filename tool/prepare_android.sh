@@ -16,3 +16,17 @@ grep -q 'android.permission.INTERNET' "$MANIFEST" || \
   sed -i '0,/<application/s##<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$MANIFEST"
 sed -i 's/android:label="notesync"/android:label="NoteSync"/' "$MANIFEST"
 grep -n 'INTERNET\|android:label' "$MANIFEST"
+
+# Desliga a verificação "lintVital" na compilação de release: ela trava com
+# um defeito do analisador ao ler o plugin do Firebase (NoSuchMethodError).
+ROOT=android/build.gradle.kts
+[ -f "$ROOT" ] || ROOT=android/build.gradle
+if ! grep -q 'lintVital' "$ROOT"; then
+  cat >> "$ROOT" <<'GRADLE'
+
+subprojects {
+    tasks.matching { it.name.startsWith("lintVital") }.configureEach { enabled = false }
+}
+GRADLE
+fi
+tail -4 "$ROOT"
