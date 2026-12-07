@@ -1,0 +1,26 @@
+rules_version = '2';
+
+// Cada usuário só lê e grava os próprios cadernos.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{collection}/{docId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && collection in ['notebooks', 'pages']
+        && request.resource.data.keys().hasOnly(['data', 'updatedAt', 'deviceId', 'deleted', 'serverTime'])
+        && request.resource.data.updatedAt is int
+        && request.resource.data.deviceId is string
+        && request.resource.data.deleted is bool
+        && request.resource.data.data is map;
+
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Todo o resto fica fechado.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

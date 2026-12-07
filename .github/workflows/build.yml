@@ -1,0 +1,148 @@
+name: NoteSync — testes e instaladores
+
+# Roda a cada envio para a branch main, ao criar uma tag v* (gera uma
+# Release com os instaladores) ou manualmente pela aba "Actions".
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  testes:
+    name: Testes automáticos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Análise do código
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Testes (inclui sincronização entre dois aparelhos simulados)
+        run: flutter test --reporter expanded
+
+  android:
+    name: Instalador Android (APK)
+    needs: testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Preparar projeto Android
+        run: bash tool/prepare_android.sh
+      - name: Embutir configuração do Firebase (opcional)
+        env:
+          CFG: ${{ secrets.FIREBASE_CONFIG_ANDROID }}
+        run: |
+          if [ -n "$CFG" ]; then printf '%s' "$CFG" > assets/cloud/firebase_config.txt; echo "Configuração embutida."; fi
+      - run: flutter pub get
+      - name: Ícone do aplicativo
+        continue-on-error: true
+        run: dart run flutter_launcher_icons
+      - name: Compilar APK
+        run: flutter build apk --release
+      - name: Assinar APK
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          VERSION=$(grep -E '^version:' pubspec.yaml | sed -E 's/version:\s*([0-9.]+).*/\1/')
+          OUT="NoteSync-${VERSION}.apk"
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/notesync.jks"
+            BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/notesync.jks" \
+              --ks-pass env:KS_PASS --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASS \
+              --out "$OUT" "$APK"
+            "$BT/apksigner" verify --print-certs "$OUT" | head -3
+          else
+            echo "::warning::Sem chave de assinatura: APK assinado com chave temporária (atualizações exigirão reinstalar)."
+            cp "$APK" "$OUT"
+          fi
+          mkdir -p dist && mv "$OUT" dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoteSync-Android
+          path: dist/*.apk
+
+  windows:
+    name: Instalador Windows (EXE)
+    needs: testes
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Preparar projeto Windows
+        shell: pwsh
+        run: ./tool/prepare_windows.ps1
+      - name: Embutir configuração do Firebase (opcional)
+        shell: pwsh
+        env:
+          CFG: ${{ secrets.FIREBASE_CONFIG_WINDOWS }}
+        run: |
+          if ($env:CFG) { Set-Content -Path assets/cloud/firebase_config.txt -Value $env:CFG -NoNewline; "Configuração embutida." }
+      - run: flutter pub get
+      - name: Ícone do aplicativo
+        continue-on-error: true
+        run: dart run flutter_launcher_icons
+      - name: Compilar programa
+        run: flutter build windows --release
+      - name: Incluir bibliotecas do Visual C++
+        shell: pwsh
+        run: |
+          $rel = 'build/windows/x64/runner/Release'
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            $src = Join-Path $env:WINDIR "System32\$dll"
+            if (Test-Path $src) { Copy-Item $src $rel -Force }
+          }
+      - name: Criar instalador
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) {
+            $default = "${env:ProgramFiles(x86)}\Inno Setup 6"
+            if (-not (Test-Path "$default\ISCC.exe")) { choco install innosetup -y --no-progress | Out-Null }
+            $env:PATH += ";$default"
+          }
+          $version = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          iscc "/DAppVersion=$version" installer/notesync.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NoteSync-Windows
+          path: dist/*.exe
+
+  release:
+    name: Publicar Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body: |
+            **Android:** baixe o arquivo `.apk` no celular e toque para instalar (permita "instalar apps desconhecidos" para o navegador ou o gerenciador de arquivos).
+            **Windows:** baixe o `NoteSync-Setup-….exe` e execute. Se o SmartScreen avisar, clique em "Mais informações" › "Executar assim mesmo".

@@ -1,0 +1,46 @@
+name: notesync
+description: NoteSync - caderno digital para Android e Windows com sincronizacao em nuvem.
+publish_to: 'none'
+version: 1.1.0+2
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  shared_preferences: ^2.3.2
+  path_provider: ^2.1.4
+  uuid: ^4.5.1
+  collection: ^1.18.0
+  cryptography: ^2.7.0
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  # Faixas amplas: o pub escolhe a combinação mais nova compatível entre si.
+  firebase_core: '>=4.0.0 <6.0.0'
+  firebase_auth: '>=6.0.0 <8.0.0'
+  cloud_firestore: '>=6.0.0 <8.0.0'
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.1
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/cloud/
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  min_sdk_android: 23
+  adaptive_icon_background: "#1F3A5F"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  windows:
+    generate: true
+    image_path: "assets/icon/icon.png"
+    icon_size: 256
