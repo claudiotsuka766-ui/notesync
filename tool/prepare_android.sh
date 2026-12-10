@@ -30,3 +30,32 @@ subprojects {
 GRADLE
 fi
 tail -4 "$ROOT"
+
+# Alguns plugins (file_picker, open_filex) ainda declaram compileSdk 34, mas
+# as bibliotecas atuais do Android exigem compilar com 36 ou mais. Eleva o
+# compileSdk dos plugins antes que o Gradle os avalie (o bloco precisa vir
+# antes de "evaluationDependsOn(":app")").
+if ! grep -q 'NOTESYNC_COMPILE_SDK' "$ROOT"; then
+  python3 - "$ROOT" <<'PY'
+import sys
+path = sys.argv[1]
+src = open(path).read()
+block = '''// NOTESYNC_COMPILE_SDK
+subprojects {
+    afterEvaluate {
+        if (plugins.hasPlugin("com.android.library")) {
+            val android = extensions.getByName("android")
+            val atual = android.withGroovyBuilder { getProperty("compileSdkVersion") }?.toString()
+            val nivel = atual?.substringAfter("android-")?.toIntOrNull() ?: 0
+            if (nivel < 36) android.withGroovyBuilder { "compileSdkVersion"(36) }
+        }
+    }
+}
+'''
+anchor = 'subprojects {\n    project.evaluationDependsOn(":app")'
+if anchor not in src:
+    sys.exit("prepare_android: não achei evaluationDependsOn em " + path)
+open(path, 'w').write(src.replace(anchor, block + anchor, 1))
+PY
+fi
+grep -n 'NOTESYNC_COMPILE_SDK\|evaluationDependsOn' "$ROOT"
