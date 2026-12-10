@@ -4,11 +4,12 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:notesync/core/local_store.dart';
 import 'package:notesync/core/models.dart';
+import 'package:notesync/core/study_models.dart';
 import 'package:notesync/core/sync_engine.dart';
 
 /// Nuvem em memória que se comporta como o Firestore para o motor.
 class FakeRemote implements RemoteStore {
-  final docs = <String, Map<String, SyncRecord>>{'notebooks': {}, 'pages': {}};
+  final docs = <String, Map<String, SyncRecord>>{for (final c in LocalStore.collections) c: {}};
   final _bus = <String, StreamController<List<SyncRecord>>>{};
   bool online = true;
   bool holdEvents = false; // simula atraso nas notificações em tempo real
@@ -76,7 +77,7 @@ class Device {
       local: store,
       remote: remote,
       deviceId: name,
-      mergers: const {'notebooks': mergeNotebookData},
+      mergers: const {'notebooks': mergeNotebookData, 'folders': mergeNewest, 'items': mergeNewest},
       pushDelay: Duration.zero,
       retryDelay: const Duration(hours: 1),
     );
@@ -129,6 +130,23 @@ void main() {
     expect(phone.store.dirtyRecords(), isEmpty);
     expect(phone.pages(), hasLength(1), reason: 'o eco do envio não pode gerar cópia');
     expect(phone.engine.state, SyncState.synced);
+  });
+
+  test('pastas e atividades sincronizam sem gerar cópias', () async {
+    phone.store.writeLocal('folders', 'f1', {'title': 'Cálculo', 'color': 1, 'createdAt': 1});
+    phone.store.writeLocal('items', 'i1', {'folderId': 'f1', 'kind': 'activity', 'title': 'Lista 1', 'dueAt': 5, 'createdAt': 1});
+    await settle();
+    expect(pc.store.get('folders', 'f1')!.data['title'], 'Cálculo');
+    expect(pc.store.get('items', 'i1')!.data['title'], 'Lista 1');
+    expect(phone.store.records('items').where((r) => !r.deleted), hasLength(1));
+
+    // Edição nos dois aparelhos ao mesmo tempo: vale a mais recente, sem duplicar.
+    phone.store.writeLocal('items', 'i1', {'folderId': 'f1', 'kind': 'activity', 'title': 'Lista 1 (celular)', 'dueAt': 5, 'createdAt': 1});
+    pc.store.writeLocal('items', 'i1', {'folderId': 'f1', 'kind': 'activity', 'title': 'Lista 1 (PC)', 'dueAt': 5, 'createdAt': 1, 'done': true});
+    await settle();
+    expect(phone.store.records('items').where((r) => !r.deleted), hasLength(1));
+    expect(pc.store.records('items').where((r) => !r.deleted), hasLength(1));
+    expect(phone.store.get('items', 'i1')!.data['title'], pc.store.get('items', 'i1')!.data['title']);
   });
 
   test('edição no PC volta para o celular', () async {

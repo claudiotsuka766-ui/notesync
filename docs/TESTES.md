@@ -23,7 +23,13 @@
 - Cadernos criados sem conta migram para a conta.
 - Leitura da configuração do Firebase (trecho Web, google-services.json, exportação).
 - PDF com desenhos por pressão, marca-texto, ponto isolado e texto longo.
-- Tela inicial: criar um caderno pela interface.
+- Tela inicial: criar um caderno pela interface; criar uma pasta, ver suas três abas e a Agenda.
+
+**Pastas, materiais e avisos (`test/study_test.dart`)**
+- Tipo do material pela extensão (vídeo, PDF, slides, documento, imagem).
+- Regras dos avisos: atrasada, hoje, próximos dias; prova até 7 dias antes; concluídas e materiais não avisam.
+- Pasta com caderno, material, atividade e prova; excluir a pasta não apaga os cadernos.
+- Pastas e atividades sincronizam entre dois aparelhos sem duplicar, mesmo com edição simultânea.
 
 ## Roteiro manual (celular + PC, ~15 minutos)
 
