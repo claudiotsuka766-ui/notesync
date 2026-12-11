@@ -19,6 +19,7 @@ Caderno com aparência de papel, escrita por teclado e por caneta/dedo, que func
 | Materiais de aula | Anexe vídeos, PDFs, slides, documentos, imagens ou links (YouTube, Drive…). Toque para abrir no aplicativo padrão do aparelho. |
 | Atividades e provas | Cadastre prazo e data/hora; marque atividades como feitas. |
 | Avisos | Atividades atrasadas, de hoje ou dos próximos 3 dias e provas dos próximos 7 dias aparecem como avisos na tela inicial e no contador da aba **Agenda**. |
+| Notificações (Android) | Lembretes na barra do celular, mesmo com o app fechado: atividade na véspera às 18h, no dia às 8h e 1 hora antes; prova uma semana antes às 9h, na véspera às 18h, no dia às 7h e 1 hora antes. Na primeira vez o Android pede permissão. Podem atrasar alguns minutos (economia de bateria). |
 | Agenda | Visão única de todas as atividades e provas de todas as pastas, ordenadas por data. |
 | Instaladores | APK para Android e instalador EXE para Windows, gerados automaticamente pelo GitHub. |
 
@@ -73,7 +74,8 @@ docs/        guia do Firebase e roteiro de testes
 ## Limites conhecidos
 
 - **Materiais não vão para a nuvem.** Vídeos e slides são grandes demais para o plano gratuito sem cartão. Pela nuvem sincronizam só pastas, nomes dos materiais, links, atividades e provas. O arquivo fica no aparelho em que foi anexado; em outro aparelho o app avisa e deixa anexar o arquivo de novo. No Android o arquivo é copiado para a pasta do app; no Windows ele é apenas referenciado (se for movido ou apagado, anexe de novo).
-- **Avisos aparecem dentro do app** (tela inicial e Agenda). Ainda não há notificação do sistema com o app fechado.
+- **Notificações do sistema só no Android** (a partir do 7.0). No Windows os avisos ficam dentro do app (tela inicial e Agenda).
+- Os lembretes são agendados no aparelho: uma atividade criada no PC só ganha lembrete no celular depois que o app abrir lá e sincronizar.
 
 - Cada página aceita até ~900 KB na nuvem (limite do Firestore é 1 MiB por documento). Isso equivale a dezenas de milhares de pontos de caneta; o app avisa se passar.
 - O PDF usa a fonte padrão Helvetica: acentos funcionam; emojis não aparecem.
