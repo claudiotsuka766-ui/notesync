@@ -2,10 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/study_models.dart';
 import '../export/deliver.dart';
 import '../export/pdf_export.dart';
 import 'account_screen.dart';
+import 'agenda_screen.dart';
 import 'dialogs.dart';
+import 'folder_screen.dart';
 import 'notebook_screen.dart';
 import 'scope.dart';
 import 'sync_badge.dart';
@@ -21,8 +24,33 @@ const notebookColors = <int>[
   0xFF2B6CB0, // azul
 ];
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Ao voltar para o app, os avisos (que dependem da hora) são recalculados.
+    if (state == AppLifecycleState.resumed && mounted) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,7 +58,7 @@ class HomeScreen extends StatelessWidget {
     final app = scope.app;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('NoteSync'),
+        title: Text(_tab == 0 ? 'NoteSync' : 'Agenda'),
         actions: [
           SyncBadge(
             onTap: () => Navigator.push(
@@ -41,51 +69,49 @@ class HomeScreen extends StatelessWidget {
           const SizedBox(width: 8),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _create(context, app),
-        icon: const Icon(Icons.add),
-        label: const Text('Novo caderno'),
-      ),
-      body: ListenableBuilder(
+      floatingActionButton: _tab == 0
+          ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+              FloatingActionButton.small(
+                heroTag: 'nova-pasta',
+                tooltip: 'Nova pasta',
+                onPressed: () => _createFolder(context, app),
+                child: const Icon(Icons.create_new_folder_outlined),
+              ),
+              const SizedBox(height: 12),
+              FloatingActionButton.extended(
+                heroTag: 'novo-caderno',
+                onPressed: () => _create(context, app),
+                icon: const Icon(Icons.add),
+                label: const Text('Novo caderno'),
+              ),
+            ])
+          : FloatingActionButton.extended(
+              heroTag: 'nova-tarefa',
+              onPressed: () => newTaskFromAgenda(context, app),
+              icon: const Icon(Icons.add_task),
+              label: const Text('Atividade ou prova'),
+            ),
+      bottomNavigationBar: ListenableBuilder(
         listenable: app,
         builder: (context, _) {
-          final books = app.notebooks;
-          if (books.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.menu_book_outlined, size: 72, color: Theme.of(context).colorScheme.outline),
-                  const SizedBox(height: 16),
-                  const Text('Nenhum caderno ainda.', style: TextStyle(fontSize: 18)),
-                  const SizedBox(height: 8),
-                  const Text('Crie o primeiro para começar a escrever.', textAlign: TextAlign.center),
-                ]),
+          final n = app.alerts().length;
+          return NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (i) => setState(() => _tab = i),
+            destinations: [
+              const NavigationDestination(icon: Icon(Icons.folder_outlined), selectedIcon: Icon(Icons.folder), label: 'Pastas'),
+              NavigationDestination(
+                icon: Badge(label: Text('$n'), isLabelVisible: n > 0, child: const Icon(Icons.event_note_outlined)),
+                selectedIcon: Badge(label: Text('$n'), isLabelVisible: n > 0, child: const Icon(Icons.event_note)),
+                label: 'Agenda',
               ),
-            );
-          }
-          return GridView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 190,
-              childAspectRatio: 0.72,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-            ),
-            itemCount: books.length,
-            itemBuilder: (context, i) {
-              final nb = books[i];
-              return NotebookCover(
-                notebook: nb,
-                pages: app.pagesOf(nb.id).length,
-                unlocked: app.isUnlocked(nb.id),
-                onTap: () => openNotebook(context, app, nb),
-                onLongPress: () => showNotebookMenu(context, app, nb),
-              );
-            },
+            ],
           );
         },
       ),
+      body: _tab == 0
+          ? _Library(app: app, onOpenAgenda: () => setState(() => _tab = 1))
+          : const AgendaView(),
     );
   }
 
@@ -96,7 +122,230 @@ class HomeScreen extends StatelessWidget {
     final id = app.createNotebook(title, color);
     await app.addPage(id);
   }
+
+  Future<void> _createFolder(BuildContext context, AppState app) async {
+    final title = await askText(context, title: 'Nova pasta', hint: 'Ex.: Cálculo II', ok: 'Criar');
+    if (title == null) return;
+    final color = notebookColors[app.folders.length % notebookColors.length];
+    final id = app.createFolder(title, color);
+    if (context.mounted) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => FolderScreen(folderId: id)));
+    }
+  }
 }
+
+/// Aba "Pastas": avisos, pastas do usuário e cadernos soltos.
+class _Library extends StatelessWidget {
+  final AppState app;
+  final VoidCallback onOpenAgenda;
+  const _Library({required this.app, required this.onOpenAgenda});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: app,
+      builder: (context, _) {
+        final folders = app.folders;
+        final loose = app.notebooksIn(null);
+        if (folders.isEmpty && loose.isEmpty) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.menu_book_outlined, size: 72, color: Theme.of(context).colorScheme.outline),
+                const SizedBox(height: 16),
+                const Text('Nenhum caderno ainda.', style: TextStyle(fontSize: 18)),
+                const SizedBox(height: 8),
+                const Text(
+                  'Crie o primeiro para começar a escrever, ou uma pasta para organizar uma disciplina '
+                  'com materiais, atividades e provas.',
+                  textAlign: TextAlign.center,
+                ),
+              ]),
+            ),
+          );
+        }
+        final alerts = app.alerts();
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 150),
+          children: [
+            if (alerts.isNotEmpty) _AlertsBanner(app: app, alerts: alerts, onTap: onOpenAgenda),
+            if (folders.isNotEmpty) ...[
+              const _SectionTitle('Pastas'),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 320,
+                  mainAxisExtent: 96,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                itemCount: folders.length,
+                itemBuilder: (context, i) => _FolderCard(app: app, folder: folders[i]),
+              ),
+            ],
+            if (loose.isNotEmpty) ...[
+              _SectionTitle(folders.isEmpty ? 'Cadernos' : 'Cadernos soltos'),
+              NotebookGrid(app: app, books: loose, shrink: true),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  final String text;
+  const _SectionTitle(this.text);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(2, 14, 2, 10),
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+      );
+}
+
+class _AlertsBanner extends StatelessWidget {
+  final AppState app;
+  final List<StudyAlert> alerts;
+  final VoidCallback onTap;
+  const _AlertsBanner({required this.app, required this.alerts, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final names = {for (final f in app.folders) f.id: f.title};
+    return Card(
+      color: Theme.of(context).colorScheme.secondaryContainer,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.notifications_active_outlined),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  alerts.length == 1 ? '1 aviso' : '${alerts.length} avisos',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ]),
+            const SizedBox(height: 6),
+            for (final a in alerts.take(3)) AlertLine(alert: a, folderName: names[a.item.folderId], now: now),
+            if (alerts.length > 3) Text('…e mais ${alerts.length - 3} na Agenda'),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _FolderCard extends StatelessWidget {
+  final AppState app;
+  final FolderInfo folder;
+  const _FolderCard({required this.app, required this.folder});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(folder.color);
+    final books = app.notebooksIn(folder.id).length;
+    final items = app.itemsOf(folder.id);
+    final materials = items.where((i) => i.isMaterial).length;
+    final pending = items.where((i) => !i.isMaterial && !i.done).length;
+    final cs = Theme.of(context).colorScheme;
+    return Material(
+      color: cs.surfaceContainerHigh,
+      elevation: 1,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => FolderScreen(folderId: folder.id))),
+        child: Row(children: [
+          Container(width: 8, color: color),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 12, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Row(children: [
+                  Icon(Icons.folder, color: color, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(folder.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
+                  ),
+                ]),
+                const SizedBox(height: 6),
+                Text(
+                  '${books == 1 ? '1 caderno' : '$books cadernos'} • ${materials == 1 ? '1 material' : '$materials materiais'}',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (pending > 0)
+                  Text(
+                    pending == 1 ? '1 pendência' : '$pending pendências',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.primary, fontWeight: FontWeight.w600),
+                  ),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Grade de capas de cadernos.
+class NotebookGrid extends StatelessWidget {
+  final AppState app;
+  final List<NotebookInfo> books;
+  final bool shrink;
+  const NotebookGrid({super.key, required this.app, required this.books, this.shrink = false});
+
+  @override
+  Widget build(BuildContext context) {
+    return GridView.builder(
+      shrinkWrap: shrink,
+      physics: shrink ? const NeverScrollableScrollPhysics() : null,
+      padding: shrink ? EdgeInsets.zero : const EdgeInsets.fromLTRB(16, 16, 16, 96),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 190,
+        childAspectRatio: 0.72,
+        crossAxisSpacing: 16,
+        mainAxisSpacing: 16,
+      ),
+      itemCount: books.length,
+      itemBuilder: (context, i) {
+        final nb = books[i];
+        return NotebookCover(
+          notebook: nb,
+          pages: app.pagesOf(nb.id).length,
+          unlocked: app.isUnlocked(nb.id),
+          onTap: () => openNotebook(context, app, nb),
+          onLongPress: () => showNotebookMenu(context, app, nb),
+        );
+      },
+    );
+  }
+}
+
+Future<int?> pickColor(BuildContext context, String title) => showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final col in notebookColors)
+            InkWell(
+              onTap: () => Navigator.pop(ctx, col),
+              customBorder: const CircleBorder(),
+              child: CircleAvatar(backgroundColor: Color(col), radius: 20),
+            ),
+        ]),
+      ),
+    );
 
 Future<void> openNotebook(BuildContext context, AppState app, NotebookInfo nb) async {
   if (!await ensureUnlocked(context, app, nb)) return;
@@ -137,6 +386,11 @@ Future<void> showNotebookMenu(BuildContext context, AppState app, NotebookInfo n
           onTap: () => Navigator.pop(ctx, 'color'),
         ),
         ListTile(
+          leading: const Icon(Icons.drive_file_move_outlined),
+          title: const Text('Mover para pasta'),
+          onTap: () => Navigator.pop(ctx, 'move'),
+        ),
+        ListTile(
           leading: Icon(nb.isProtected ? Icons.key_outlined : Icons.lock_outline),
           title: Text(nb.isProtected ? 'Trocar senha' : 'Proteger com senha'),
           onTap: () => Navigator.pop(ctx, 'password'),
@@ -167,21 +421,32 @@ Future<void> showNotebookMenu(BuildContext context, AppState app, NotebookInfo n
       final t = await askText(context, title: 'Renomear caderno', initial: nb.title);
       if (t != null) app.updateNotebook(nb.id, title: t);
     case 'color':
-      final picked = await showDialog<int>(
+      final picked = await pickColor(context, 'Cor da capa');
+      if (picked != null) app.updateNotebook(nb.id, color: picked);
+    case 'move':
+      final folders = app.folders;
+      if (folders.isEmpty) {
+        showSnack(context, 'Crie uma pasta primeiro (botão de pasta na tela inicial).');
+        return;
+      }
+      final target = await showDialog<String>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Cor da capa'),
-          content: Wrap(spacing: 12, runSpacing: 12, children: [
-            for (final col in notebookColors)
-              InkWell(
-                onTap: () => Navigator.pop(ctx, col),
-                customBorder: const CircleBorder(),
-                child: CircleAvatar(backgroundColor: Color(col), radius: 20),
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Mover para'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: const Row(children: [Icon(Icons.home_outlined), SizedBox(width: 12), Text('Sem pasta (tela inicial)')]),
+            ),
+            for (final f in folders)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, f.id),
+                child: Row(children: [Icon(Icons.folder, color: Color(f.color)), const SizedBox(width: 12), Expanded(child: Text(f.title))]),
               ),
-          ]),
+          ],
         ),
       );
-      if (picked != null) app.updateNotebook(nb.id, color: picked);
+      if (target != null) app.moveNotebook(nb.id, target.isEmpty ? null : target);
     case 'password':
       if (!await ensureUnlocked(context, app, nb) || !context.mounted) return;
       final pw = await askPassword(

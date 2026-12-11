@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 
 import 'local_store.dart';
 import 'models.dart';
+import 'study_models.dart';
 import 'vault.dart';
 
 class SaveOutcome {
@@ -340,6 +341,188 @@ class AppState extends ChangeNotifier {
     if (r == null) return;
     store.writeLocal('pages', pageId, Map<String, dynamic>.from(r.data), deleted: true);
   }
+
+  // ---------- Pastas, materiais, atividades e provas ----------
+
+  List<FolderInfo> get folders => [
+        for (final r in store.records('folders'))
+          if (!r.deleted) FolderInfo.fromData(r.id, r.data),
+      ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+  FolderInfo? folder(String id) {
+    final r = store.get('folders', id);
+    if (r == null || r.deleted) return null;
+    return FolderInfo.fromData(id, r.data);
+  }
+
+  String createFolder(String title, int color) {
+    final id = _uuid.v4();
+    store.writeLocal('folders', id, {
+      'title': title.trim().isEmpty ? 'Pasta' : title.trim(),
+      'color': color,
+      'createdAt': DateTime.now().millisecondsSinceEpoch,
+    });
+    return id;
+  }
+
+  void updateFolder(String id, {String? title, int? color}) {
+    final r = store.get('folders', id);
+    if (r == null) return;
+    store.writeLocal('folders', id, {
+      ...r.data,
+      if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+      if (color != null) 'color': color,
+    });
+  }
+
+  /// Exclui a pasta e seus materiais, atividades e provas. Os cadernos
+  /// dela não são apagados: voltam a ficar soltos.
+  void deleteFolder(String id) {
+    final r = store.get('folders', id);
+    if (r == null) return;
+    for (final it in itemsOf(id)) {
+      deleteItem(it.id);
+    }
+    for (final nb in notebooksIn(id)) {
+      moveNotebook(nb.id, null);
+    }
+    store.writeLocal('folders', id, Map<String, dynamic>.from(r.data), deleted: true);
+  }
+
+  /// Cadernos de uma pasta; com [folderId] nulo, os cadernos soltos.
+  List<NotebookInfo> notebooksIn(String? folderId) => [
+        for (final nb in notebooks)
+          if (nb.folderId == folderId || (folderId == null && folder(nb.folderId ?? '') == null)) nb,
+      ];
+
+  void moveNotebook(String notebookId, String? folderId) {
+    final r = store.get('notebooks', notebookId);
+    if (r == null) return;
+    final data = Map<String, dynamic>.from(r.data);
+    if (folderId == null) {
+      data.remove('folderId');
+    } else {
+      data['folderId'] = folderId;
+    }
+    store.writeLocal('notebooks', notebookId, data);
+  }
+
+  List<StudyItem> get items => [
+        for (final r in store.records('items'))
+          if (!r.deleted) StudyItem.fromData(r.id, r.data),
+      ];
+
+  StudyItem? item(String id) {
+    final r = store.get('items', id);
+    if (r == null || r.deleted) return null;
+    return StudyItem.fromData(id, r.data);
+  }
+
+  /// Itens de uma pasta. Atividades e provas saem por data (as sem data por
+  /// último); materiais, do mais novo para o mais antigo.
+  List<StudyItem> itemsOf(String folderId, {ItemKind? kind}) {
+    final list = [
+      for (final it in items)
+        if (it.folderId == folderId && (kind == null || it.kind == kind)) it,
+    ];
+    list.sort((a, b) {
+      if (a.isMaterial && b.isMaterial) return b.createdAt.compareTo(a.createdAt);
+      if (a.hasDate != b.hasDate) return a.hasDate ? -1 : 1;
+      return a.dueAt.compareTo(b.dueAt);
+    });
+    return list;
+  }
+
+  String addItem({
+    required String folderId,
+    required ItemKind kind,
+    required String title,
+    String notes = '',
+    int dueAt = 0,
+    MediaType media = MediaType.other,
+    String? url,
+    String? fileName,
+    int fileSize = 0,
+  }) {
+    final id = _uuid.v4();
+    final it = StudyItem(
+      id: id,
+      folderId: folderId,
+      kind: kind,
+      title: title.trim().isEmpty ? 'Sem título' : title.trim(),
+      notes: notes.trim(),
+      dueAt: dueAt,
+      media: media,
+      url: url,
+      fileName: fileName,
+      fileSize: fileSize,
+      createdAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    store.writeLocal('items', id, it.toData());
+    return id;
+  }
+
+  /// Altera os campos informados; o restante fica como está.
+  void updateItem(
+    String id, {
+    String? folderId,
+    ItemKind? kind,
+    String? title,
+    String? notes,
+    int? dueAt,
+    bool? done,
+    String? url,
+    String? fileName,
+    int? fileSize,
+    MediaType? media,
+  }) {
+    final cur = item(id);
+    if (cur == null) return;
+    final next = StudyItem(
+      id: id,
+      folderId: folderId ?? cur.folderId,
+      kind: kind ?? cur.kind,
+      title: (title != null && title.trim().isNotEmpty) ? title.trim() : cur.title,
+      notes: notes?.trim() ?? cur.notes,
+      dueAt: dueAt ?? cur.dueAt,
+      done: done ?? cur.done,
+      media: media ?? cur.media,
+      url: url ?? cur.url,
+      fileName: fileName ?? cur.fileName,
+      fileSize: fileSize ?? cur.fileSize,
+      createdAt: cur.createdAt,
+    );
+    store.writeLocal('items', id, next.toData());
+  }
+
+  void deleteItem(String id) {
+    final r = store.get('items', id);
+    if (r == null) return;
+    store.writeLocal('items', id, Map<String, dynamic>.from(r.data), deleted: true);
+    final path = prefs.getString('att_$id');
+    prefs.remove('att_$id');
+    // Só apaga cópias feitas pelo próprio app; nunca o arquivo original.
+    final sep = Platform.pathSeparator;
+    if (path != null && path.contains('${sep}anexos$sep')) {
+      File(path).delete().catchError((Object _) => File(path));
+    }
+  }
+
+  /// Caminho do arquivo anexado NESTE aparelho (null se ainda não foi
+  /// anexado aqui). Arquivos grandes não vão para a nuvem: só o nome vai.
+  String? attachmentPath(String itemId) => prefs.getString('att_$itemId');
+
+  Future<void> setAttachmentPath(String itemId, String? path) async {
+    if (path == null) {
+      await prefs.remove('att_$itemId');
+    } else {
+      await prefs.setString('att_$itemId', path);
+    }
+    notifyListeners();
+  }
+
+  /// Avisos de atividades atrasadas, de hoje ou próximas e de provas.
+  List<StudyAlert> alerts([DateTime? now]) => computeAlerts(items, now ?? DateTime.now());
 
   // ---------- Senhas ----------
 

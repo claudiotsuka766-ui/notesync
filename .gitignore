@@ -11,3 +11,4 @@ dist/
 *.keystore
 key.properties
 android/local.properties
+pubspec.lock

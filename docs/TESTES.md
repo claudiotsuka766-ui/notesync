@@ -23,7 +23,18 @@
 - Cadernos criados sem conta migram para a conta.
 - Leitura da configuração do Firebase (trecho Web, google-services.json, exportação).
 - PDF com desenhos por pressão, marca-texto, ponto isolado e texto longo.
-- Tela inicial: criar um caderno pela interface.
+- Tela inicial: criar um caderno pela interface; criar uma pasta, ver suas três abas e a Agenda.
+
+**Pastas, materiais e avisos (`test/study_test.dart`)**
+- Tipo do material pela extensão (vídeo, PDF, slides, documento, imagem).
+- Regras dos avisos: atrasada, hoje, próximos dias; prova até 7 dias antes; concluídas e materiais não avisam.
+- Pasta com caderno, material, atividade e prova; excluir a pasta não apaga os cadernos.
+- Pastas e atividades sincronizam entre dois aparelhos sem duplicar, mesmo com edição simultânea.
+
+**Lembretes do Android (`test/reminders_test.dart`)**
+- Atividade: véspera às 18h, no dia às 8h e 1 hora antes; prova: uma semana antes, véspera, no dia e 1 hora antes.
+- Prazo cedo pula o lembrete da manhã; nada no passado nem depois do prazo.
+- Concluídas, vencidas, sem data e materiais não geram lembrete; limite de lembretes agendados.
 
 ## Roteiro manual (celular + PC, ~15 minutos)
 
@@ -39,3 +50,4 @@
 | 8 | Exporte o caderno em PDF | Papel, texto e desenhos iguais à tela |
 | 9 | Com caneta: ative "Desenhar só com caneta" e apoie a mão na tela | A palma não risca |
 | 10 | Saia da conta e use "Esqueci minha senha" | E-mail de redefinição chega |
+| 11 | No celular, crie uma atividade com prazo daqui a 1h05 e permita as notificações | Em ~5 minutos chega "Atividade vence em 1 hora", mesmo com o app fechado |

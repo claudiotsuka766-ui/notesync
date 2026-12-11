@@ -106,6 +106,7 @@ void main() {
     final app = await newApp();
     final cloud = CloudController(app.prefs, app);
     await tester.pumpWidget(NoteSyncApp(app: app, cloud: cloud));
+    await tester.pumpAndSettle(); // carrega os textos em português
     expect(find.text('Nenhum caderno ainda.'), findsOneWidget);
 
     await tester.tap(find.text('Novo caderno'));
@@ -117,5 +118,35 @@ void main() {
     expect(find.text('Algoritmos'), findsOneWidget);
     expect(find.text('1 página'), findsOneWidget);
     await tester.pump(const Duration(seconds: 2)); // deixa o salvamento automático terminar
+  });
+
+  testWidgets('cria uma pasta, abre suas abas e vê a agenda', (tester) async {
+    final app = await newApp();
+    final cloud = CloudController(app.prefs, app);
+    await tester.pumpWidget(NoteSyncApp(app: app, cloud: cloud));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Nova pasta'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Cálculo II');
+    await tester.tap(find.text('Criar'));
+    await tester.pumpAndSettle();
+
+    // Entra direto na pasta recém-criada, com as três abas.
+    expect(find.text('Cadernos (0)'), findsOneWidget);
+    expect(find.text('Materiais (0)'), findsOneWidget);
+    expect(find.text('Atividades e provas (0)'), findsOneWidget);
+    await tester.tap(find.text('Atividades e provas (0)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Atividade ou prova'), findsOneWidget);
+
+    // Volta e abre a agenda (ainda vazia).
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('Cálculo II'), findsOneWidget);
+    await tester.tap(find.text('Agenda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Agenda vazia.'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
   });
 }

@@ -145,6 +145,9 @@ class NotebookInfo {
   final LockInfo? lock;
   final int lockAt;
 
+  /// Pasta em que o caderno está guardado (null = solto, sem pasta).
+  final String? folderId;
+
   const NotebookInfo({
     required this.id,
     required this.title,
@@ -152,6 +155,7 @@ class NotebookInfo {
     required this.createdAt,
     this.lock,
     this.lockAt = 0,
+    this.folderId,
   });
 
   bool get isProtected => lock != null;
@@ -163,6 +167,7 @@ class NotebookInfo {
         createdAt: (d['createdAt'] as num?)?.toInt() ?? 0,
         lock: LockInfo.fromJson(d['lock']),
         lockAt: (d['lockAt'] as num?)?.toInt() ?? 0,
+        folderId: d['folderId'] as String?,
       );
 }
 

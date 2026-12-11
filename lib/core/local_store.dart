@@ -124,7 +124,7 @@ class FileBackend implements StoreBackend {
 /// Banco local (offline-first). Toda alteração fica aqui primeiro;
 /// a nuvem é atualizada depois pelo SyncEngine.
 class LocalStore extends ChangeNotifier {
-  static const collections = ['notebooks', 'pages'];
+  static const collections = ['notebooks', 'pages', 'folders', 'items'];
 
   final StoreBackend backend;
   final String deviceId;

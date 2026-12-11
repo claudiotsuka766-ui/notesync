@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_state.dart';
 import '../core/models.dart';
+import '../core/study_models.dart';
 import '../core/sync_engine.dart';
 import 'cloud_config.dart';
 import 'firestore_remote.dart';
@@ -101,7 +102,11 @@ class CloudController extends ChangeNotifier {
         local: app.store,
         remote: FirestoreRemote(FirebaseFirestore.instance, u.uid),
         deviceId: app.deviceId,
-        mergers: const {'notebooks': mergeNotebookData},
+        mergers: const {
+          'notebooks': mergeNotebookData,
+          'folders': mergeNewest,
+          'items': mergeNewest,
+        },
       );
       e.addListener(notifyListeners);
       engine = e;

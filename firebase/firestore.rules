@@ -8,7 +8,7 @@ service cloud.firestore {
 
       allow create, update: if request.auth != null
         && request.auth.uid == uid
-        && collection in ['notebooks', 'pages']
+        && collection in ['notebooks', 'pages', 'folders', 'items']
         && request.resource.data.keys().hasOnly(['data', 'updatedAt', 'deviceId', 'deleted', 'serverTime'])
         && request.resource.data.updatedAt is int
         && request.resource.data.deviceId is string
