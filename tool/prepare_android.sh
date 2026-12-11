@@ -83,7 +83,7 @@ fi
 tail -4 "$ROOT"
 
 # Alguns plugins (file_picker, open_filex) ainda declaram compileSdk 34, mas
-# as bibliotecas atuais do Android exigem compilar com 36 ou mais. Eleva o
+# as bibliotecas atuais do Android (androidx.core 1.19) exigem 37. Eleva o
 # compileSdk dos plugins antes que o Gradle os avalie (o bloco precisa vir
 # antes de "evaluationDependsOn(":app")").
 if ! grep -q 'NOTESYNC_COMPILE_SDK' "$ROOT"; then
@@ -97,8 +97,9 @@ subprojects {
         if (plugins.hasPlugin("com.android.library")) {
             val android = extensions.getByName("android")
             val atual = android.withGroovyBuilder { getProperty("compileSdkVersion") }?.toString()
-            val nivel = atual?.substringAfter("android-")?.toIntOrNull() ?: 0
-            if (nivel < 36) android.withGroovyBuilder { "compileSdkVersion"(36) }
+            // "android-34", "android-37.0"...: só os dígitos iniciais contam.
+            val nivel = atual?.substringAfter("android-")?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
+            if (nivel in 1..36) android.withGroovyBuilder { "compileSdkVersion"(37) }
         }
     }
 }
